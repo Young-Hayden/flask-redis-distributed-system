@@ -26,6 +26,9 @@ jobs:
         image: mysql:5.7
         env:
           MYSQL_ROOT_PASSWORD: "123456"   # 与 config.py 的默认密码一致
+          # root 默认只允许容器内 localhost 登录；宿主机经 127.0.0.1:3306 连进来时来源是网桥地址，
+          # 不放开会在测试收集阶段报 Access denied
+          MYSQL_ROOT_HOST: "%"
         ports:
           - 3306:3306
         options: >-
@@ -33,10 +36,21 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 10
-        volumes:
-          - ${{ github.workspace }}/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro   # 首次启动自动建表
+          --health-start-period 30s
     steps:
       - uses: actions/checkout@v4
+
+      # service 容器在 checkout 之前就启动，那时 workspace 里还没有 schema.sql，
+      # 所以不能挂 /docker-entrypoint-initdb.d（会在 Initialize containers 阶段直接失败）。
+      # 改为 checkout 之后用 mysql 客户端导入建表与种子数据。
+      - name: 初始化数据库表
+        run: |
+          if ! command -v mysql >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y mysql-client
+          fi
+          mysql --protocol=TCP -h 127.0.0.1 -P 3306 -uroot -p123456 \
+            --default-character-set=utf8mb4 < schema.sql
 
       - uses: actions/setup-python@v5
         with:
