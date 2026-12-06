@@ -57,6 +57,9 @@ WEB_HOST = _get('WEB_HOST', 'localhost')
 WEB_PORT = int(_get('WEB_PORT', '5000'))       # 主站（waitress 托管）
 API_HOST = _get('API_HOST', '127.0.0.1')       # 爬虫数据接口服务的地址（主站去调它）
 API_PORT = int(_get('API_PORT', '8000'))
+# 爬虫接口服务自己监听的地址：本机默认只监听 127.0.0.1；
+# 在 docker 容器里必须设为 0.0.0.0，否则只有容器自己能访问到它
+API_LISTEN_HOST = _get('API_LISTEN_HOST', '127.0.0.1')
 WS_HOST = _get('WS_HOST', 'localhost')
 WS_PORT = int(_get('WS_PORT', '8888'))         # WebSocket 聊天服务
 

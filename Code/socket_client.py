@@ -3,8 +3,8 @@ import socket
 # 创建连接对象
 client = socket.socket()
 
-# 定义连接地址
-ip_port = ('127.0.0.1',8888)
+# 定义连接地址（和 socket_server.py 一致，用 8899，避开 websocket_server.py 的 8888）
+ip_port = ('127.0.0.1',8899)
 # 连接服务器
 client.connect(ip_port)
 

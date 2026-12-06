@@ -139,15 +139,28 @@ def aboutus():
     user_info ={}
 
     if session.get('user') is not None:
+        user = session.get('user')
         # 通过session中的user从redis中读取用户信息
-        uname = redis_client.hget(session.get('user'),'uname').decode('utf-8')
-        sex = redis_client.hget(session.get('user'), 'sex').decode('utf-8')
-        class_ = redis_client.hget(session.get('user'), 'class').decode('utf-8')
-        user_info ={
-            'uname':uname,
-            'sex':sex,
-            'class':class_
-        }
+        uname = redis_client.hget(user,'uname')
+        # Redis 里可能没有这个用户（比如 Redis 重启后数据丢失）：hget 返回 None，
+        # 直接 .decode() 会让页面 500。这里回数据库补一份缓存再读。
+        if uname is None:
+            # 取当前请求的独立数据库连接
+            conn, cursor = get_db_cursor()
+            cursor.execute('select id,uname,sex,class from student where uname=%s', (user,))
+            res = cursor.fetchone()
+            # 用户已从数据库删除时 res 为 None，不补缓存，按未登录展示
+            if res is not None:
+                redis_client.hset(res['uname'], mapping=res)
+                uname = redis_client.hget(user,'uname')
+        if uname is not None:
+            sex = redis_client.hget(user, 'sex').decode('utf-8')
+            class_ = redis_client.hget(user, 'class').decode('utf-8')
+            user_info ={
+                'uname':uname.decode('utf-8'),
+                'sex':sex,
+                'class':class_
+            }
     return render_template('about.html',school=school_info,user_info=user_info,**school_info)
 
 # 用户登录
@@ -238,6 +251,9 @@ def add_student():
 # 保存学生信息
 @app.route('/save_student',methods=['POST'])
 def save_student():
+    # 写接口同样要校验登录（原来只拦了 /add_student 页面，未登录可以直接 POST 写入数据）
+    if session.get('user') is None:
+        return '<script>alert("登录信息为空,请重新登录");location.href="/login";</script>'
     # 接收学生信息
     uname = request.form['uname']
     sex = request.form['sex']
@@ -302,6 +318,9 @@ def add_news():
 # 保存新闻信息
 @app.route('/save_news',methods=['POST'])
 def save_news():
+    # 写接口同样要校验登录（原因见 save_student）
+    if session.get('user') is None:
+        return '<script>alert("登录信息为空,请重新登录");location.href="/login";</script>'
     # 接收新闻信息
     title = request.form['title']
     content = request.form['content']
@@ -331,6 +350,9 @@ def save_news():
 
 @app.route('/edit_news/<id>')
 def edit_news(id):
+    # 编辑页同样要校验登录（原因见 save_student）
+    if session.get('user') is None:
+        return '<script>alert("登录信息为空,请重新登录");location.href="/login";</script>'
     if id is not None and id.isdigit():
         id = int(id)
         # 取当前请求的独立数据库连接
@@ -345,6 +367,9 @@ def edit_news(id):
 # 保存修改后的新闻信息
 @app.route('/save_edit_news',methods=['POST'])
 def save_edit_news():
+    # 写接口同样要校验登录（原因见 save_student）
+    if session.get('user') is None:
+        return '<script>alert("登录信息为空,请重新登录");location.href="/login";</script>'
     # 接收新闻信息
     id = request.form['id']
     title = request.form['title']
@@ -414,7 +439,9 @@ def get_name():
         txt = '姓名：'+str(escape(res['uname']))+'  '+'性别：'+str(escape(res['sex']))
         return txt
     else:
-        return '用户不存在'
+        # 等锁超时且缓存还没被回填（极端竞争）：此时用户可能存在，只是没加载出来，
+        # 不能回复"用户不存在"
+        return '系统繁忙，请稍后重试'
 
 # 定义第二个页：伪静态
 @app.route('/show_name/<name>/<age>')
@@ -442,9 +469,14 @@ def sina_news():
         # 引入urllib.request 可以获取指定网址中的源代码
         import urllib.request
         # 通过urllib.request获取指定网址中的源码（接口地址走 config，不再写死 127.0.0.1:8000）
-        html_code = urllib.request.urlopen(f'http://{config.API_HOST}:{config.API_PORT}/')
-        # 通过json.load(html_code)将源码通过json转成原类型
-        sina_list = json.load(html_code)
+        # 加超时并捕获异常：爬虫接口没启动或响应超时时，原来页面会直接 500
+        try:
+            html_code = urllib.request.urlopen(f'http://{config.API_HOST}:{config.API_PORT}/', timeout=15)
+            # 通过json.load(html_code)将源码通过json转成原类型
+            sina_list = json.load(html_code)
+        except Exception as e:
+            print(f'爬虫接口不可用: {e}')
+            return '<script>alert("新闻数据暂不可用，请稍后再试");location.href="/";</script>'
         # 用序号做键逐条写入缓存（cache_set 自带 TTL+抖动）
         index = 1
         for row in sina_list:
@@ -499,8 +531,13 @@ def wangyi_news():
     # redis缓存层：缓存为空才从http接口取，之后翻页直接读缓存
     keys = cache_utils.scan_keys('wangyi_info:*')
     if len(keys) == 0:
-        html_code = urllib.request.urlopen(f'http://{config.API_HOST}:{config.API_PORT}/wangyi')
-        wangyi_list = json.load(html_code)
+        # 加超时并捕获异常（原因见 /sina_news）
+        try:
+            html_code = urllib.request.urlopen(f'http://{config.API_HOST}:{config.API_PORT}/wangyi', timeout=15)
+            wangyi_list = json.load(html_code)
+        except Exception as e:
+            print(f'爬虫接口不可用: {e}')
+            return '<script>alert("新闻数据暂不可用，请稍后再试");location.href="/";</script>'
         index = 1
         for row in wangyi_list:
             cache_utils.cache_set(f'wangyi_info:{index}', row)

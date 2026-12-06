@@ -13,7 +13,9 @@ while True:
     # 第一步：先清掉旧的缓存数据，避免残留过期记录（SCAN 版删除，不再用阻塞的 keys()）
     cache_utils.cache_delete_pattern('stu_info:*')
     # 第二步：从数据库中读取所有信息，存到redis里面
-    cursor.execute('select id,uname,sex,class from student limit 5')
+    # 必须按 id 倒序再取 5 条（和 App.py 首页一致）：不写 order by 时 MySQL 返回的 5 条是不确定的，
+    # 会把缓存刷成"任意 5 条"而不是"最新 5 条"，导致首页两栏学生不一致
+    cursor.execute('select id,uname,sex,class from student order by id desc limit 5')
     res = cursor.fetchall()
     # 逐条写入缓存（cache_set 自带 TTL+随机抖动，防雪崩）
     for row in res:
