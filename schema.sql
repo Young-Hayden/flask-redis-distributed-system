@@ -11,6 +11,10 @@
 CREATE DATABASE IF NOT EXISTS mydb2509 DEFAULT CHARACTER SET utf8mb4;
 USE mydb2509;
 
+-- 明确声明客户端字符集：本文件是 UTF-8 编码。不声明的话，中文 Windows 下的 mysql 客户端
+-- （默认 GBK）和 docker 容器首次初始化时，都可能把中文种子数据写成乱码
+SET NAMES utf8mb4;
+
 -- 学生表（登录账号 + 首页展示）
 CREATE TABLE IF NOT EXISTS student (
     id    INT AUTO_INCREMENT PRIMARY KEY COMMENT '主键，缓存键 stu_info:{id} 用它',

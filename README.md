@@ -32,7 +32,7 @@ flowchart LR
 | Web 框架 | Flask 3 | 学生/新闻管理、登录（session） |
 | 生产服务器 | waitress + gevent | 替代 Flask 开发服务器；gevent 猴子补丁演示协程并发 |
 | 负载均衡 | nginx | upstream 轮询多实例，`deploy/nginx.conf` |
-| 缓存 | Redis 5 | Cache-Aside；SCAN 替代 KEYS；TTL+抖动防雪崩；空值缓存防穿透 |
+| 缓存 | Redis（redis-py 5 客户端） | Cache-Aside；SCAN 替代 KEYS；TTL+抖动防雪崩；空值缓存防穿透 |
 | 分布式锁 | Redis `SET NX EX` + Lua | 多副本守护进程互斥，`Code/redis_lock.py` |
 | 共享 Session | flask-session | session 存 Redis，多实例登录态互通 |
 | 数据库 | MySQL + dbutils 连接池 | 每请求独立连接（flask.g + teardown 归还） |
@@ -40,8 +40,8 @@ flowchart LR
 | 长连接 | websockets + asyncio | 协程聊天服务 |
 | 爬虫 | urllib + BeautifulSoup | 独立 JSON 接口服务（8000 端口） |
 | 压测 | Locust | 缓存命中 vs 穿透对比，`bench/locustfile.py` |
-| 测试/CI | pytest + GitHub Actions | 16 个单测，push 自动回归（CI 里起 Redis 容器） |
-| 编排 | docker-compose | nginx ×1 + web ×2 + api + ws + mysql + redis，`deploy/docker-compose.yml` |
+| 测试/CI | pytest + GitHub Actions | 16 个单测，push 自动回归（CI 里起 Redis 和 MySQL 容器） |
+| 编排 | docker-compose | nginx ×1 + web ×2 + api + ws + mysql + redis，`deploy/docker-compose.yml`（未在 Docker 中实测） |
 
 ## 核心亮点（面试可以直接讲的话）
 
@@ -52,7 +52,7 @@ flowchart LR
 5. **配置与代码解耦**：全部地址/端口/密码走环境变量与 `.env`（12-Factor 第 3 条），docker 编排里改环境变量即指向不同容器，代码零修改。
 6. **压测验证设计**：Locust 50 并发实测——点查询命中缓存 p50 5ms，穿透到库 p50 8ms；单机小数据集差距约 40%，并分析出本机压测差距受限于 MySQL 就在隔壁（详见下文压测表）。
 7. **安全实践**：SQL 全程参数化查询防注入；输出转义防 XSS；`SECRET_KEY` 走环境变量；密码不落 session；**登录失败限流**（Redis `SET NX EX` + `INCR` 原子计数器，失败 5 次锁 10 分钟，实测第 6 次请求被拦截）。
-8. **测试与 CI**：16 个 pytest 单测（锁互斥/伪造 token 防误删/防穿透/防击穿/限流窗口），GitHub Actions 起 Redis 容器自动回归，push 即出绿勾。
+8. **测试与 CI**：16 个 pytest 单测（锁互斥/伪造 token 防误删/防穿透/防击穿/限流窗口），GitHub Actions 起 Redis 和 MySQL 容器自动回归，push 即出绿勾。
 
 ## 压测数据（Locust，本机实测，50 并发 / 30s / 0 错误）
 
@@ -72,7 +72,8 @@ flowchart LR
 # 1. 装依赖（建议虚拟环境）
 pip install -r requirements.txt
 
-# 2. 准备数据库：执行建表脚本（改好 Code/.env 里的连接信息）
+# 2. 准备数据库：执行建表脚本（.env 放在项目根目录，按需修改连接信息）
+# 注意：已存在的表不会被修改。student.id 必须是自增列，否则"添加学生"会录入失败
 mysql -uroot -p < schema.sql
 cp .env.example .env    # 按需修改，默认连本机
 
@@ -89,8 +90,10 @@ python Code/redis_listen_wangyi_sina.py   # 缓存刷新守护进程
 
 ```bash
 cd deploy && docker compose up -d --build
-# 访问 http://localhost（nginx 进来，后面挂了两个 web 实例）
+# 访问 http://localhost（nginx 进来，后面挂了两个 web 实例）；聊天服务为 ws://localhost:8888
 ```
+
+> 注意：编排配置已按容器网络的规则修正，但**尚未在装有 Docker 的机器上实测**（开发机没有安装 Docker）。首次运行后请确认各服务正常，并把结果补充到这里。
 
 ### 方式三：supervisor 托管（生产姿势，崩溃自动拉起）
 

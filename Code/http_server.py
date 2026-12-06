@@ -4,6 +4,8 @@ app = Flask(__name__)
 
 # 引入urllib.request,用来读取网址
 import urllib.request
+# 引入统一配置（监听地址和端口不再写死：docker 容器里需要监听 0.0.0.0）
+import config
 # 引入bs4 用来解析源码，把读取的源码转成HTML
 # 安装bs4：pip install bs4
 from bs4 import BeautifulSoup
@@ -12,7 +14,8 @@ from bs4 import BeautifulSoup
 def hello():
     url = 'https://www.sina.com.cn/'
     # 通过urllib.request读取网址中的源码（字符串）
-    html_code = urllib.request.urlopen(url)
+    # 加超时：新浪站点不响应时请求会一直卡住，整个接口服务都会被拖死
+    html_code = urllib.request.urlopen(url, timeout=15)
     # 将读取的源码转成HTML格式
     # 应用xml格式需要安装lxml：pip install lxml
     bs4_info = BeautifulSoup( html_code  , 'lxml' )
@@ -60,6 +63,9 @@ def wangyi():
 
 
 if __name__=='__main__':
+    # 监听地址和端口走统一配置：本机默认 127.0.0.1:8000；
+    # 在 docker 容器里把 API_LISTEN_HOST 设为 0.0.0.0，主站容器才能访问到
     app.run(
-        port=8000
+        host=config.API_LISTEN_HOST,
+        port=config.API_PORT
     )

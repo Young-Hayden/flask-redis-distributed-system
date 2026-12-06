@@ -5,7 +5,8 @@ import socket
 # 创建一个连接对象
 sk = socket.socket()
 # 设置服务端的地址和端口
-ip_port = ('127.0.0.1',8888)
+# 端口用 8899：8888 已被 websocket_server.py 占用，两个服务同时运行会报"端口已被占用"
+ip_port = ('127.0.0.1',8899)
 # 将连接设置ip_port与连接对象绑定
 sk.bind(ip_port)
 # 设置最大连接数

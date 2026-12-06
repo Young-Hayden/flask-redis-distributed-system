@@ -9,7 +9,8 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # 单测依赖真实 Redis（锁/缓存/限流都要连它）：CI 里用 service 容器起一个
+    # 单测依赖真实的 Redis（锁/缓存/限流）和 MySQL（导入 mysql_pool 时就会建立数据库连接）：
+    # CI 里用 service 容器各起一个
     services:
       redis:
         image: redis:7
@@ -20,6 +21,20 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      mysql:
+        # 版本与本机开发环境一致（MySQL 5.7 默认认证方式下 pymysql 可直接连接）
+        image: mysql:5.7
+        env:
+          MYSQL_ROOT_PASSWORD: "123456"   # 与 config.py 的默认密码一致
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -p123456"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+        volumes:
+          - ${{ github.workspace }}/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro   # 首次启动自动建表
     steps:
       - uses: actions/checkout@v4
 
